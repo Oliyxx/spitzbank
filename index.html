@@ -581,7 +581,10 @@ body[data-tab="home"] .r-bubble .page-title{font-size:19px}
 .setup-card h1{margin:8px 0 6px;font-size:26px}
 .setup-card p{font-size:14px;margin:0 0 14px}
 .setup-dog{display:flex;justify-content:center}
-html.standalone body::before{content:"";position:fixed;left:0;right:0;top:0;height:env(safe-area-inset-top);background:#2d2270;z-index:60}
+html.standalone{--strip:#2d2270}
+@media (prefers-color-scheme:dark){html.standalone:not([data-theme="light"]){--strip:#171230}}
+html.standalone[data-theme="dark"]{--strip:#171230}
+html.standalone body::before{content:"";position:fixed;left:0;right:0;top:0;height:calc(env(safe-area-inset-top) + 14px);pointer-events:none;z-index:60;background:linear-gradient(to bottom,var(--strip) 0,var(--strip) calc(env(safe-area-inset-top) - 2px),transparent 100%)}
 </style>
 </head>
 <body class="intro">
