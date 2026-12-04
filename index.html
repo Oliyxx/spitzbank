@@ -581,6 +581,9 @@ body[data-tab="home"] .r-bubble .page-title{font-size:19px}
 .setup-card h1{margin:8px 0 6px;font-size:26px}
 .setup-card p{font-size:14px;margin:0 0 14px}
 .setup-dog{display:flex;justify-content:center}
+.bsw{display:flex;gap:4px;padding:3px;background:var(--card);border-radius:999px;box-shadow:var(--shadow);align-self:flex-start;max-width:100%;overflow-x:auto}
+.bsw-b{border:0;background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:800;padding:6px 14px;border-radius:999px;min-height:0;white-space:nowrap;cursor:pointer}
+.bsw-b.on{background:var(--accent);color:var(--on-accent)}
 html.standalone{--strip:#2d2270}
 @media (prefers-color-scheme:dark){html.standalone:not([data-theme="light"]){--strip:#171230}}
 html.standalone[data-theme="dark"]{--strip:#171230}
@@ -696,13 +699,23 @@ function errMsg(err){var m=err&&err.message?err.message:String(err);return m.rep
 /* ---------- Appels (GAS ou démo) ---------- */
 /* Trois façons de tourner : Apps Script (google.script.run), version hébergée (fetch vers l'API Apps Script), démo locale. */
 var HOSTED = (typeof google==='undefined' || !google.script || !google.script.run);
-var CFG=null;try{CFG=JSON.parse(localStorage.getItem('sb_cfg')||'null');if(!CFG||!CFG.u||!CFG.t)CFG=null;}catch(x){CFG=null;}
+var CONNS=[],ACT=null,CFG=null;
+try{CONNS=JSON.parse(localStorage.getItem('sb_conns')||'null');if(!Array.isArray(CONNS))CONNS=[];}catch(x){CONNS=[];}
+CONNS=CONNS.filter(function(c){return c&&c.id&&c.u&&c.t;});
+if(!CONNS.length){try{var oldC=JSON.parse(localStorage.getItem('sb_cfg')||'null');if(oldC&&oldC.u&&oldC.t){CONNS=[{id:'c1',name:'Moi',u:oldC.u,t:oldC.t}];localStorage.setItem('sb_conns',JSON.stringify(CONNS));localStorage.setItem('sb_active','c1');localStorage.removeItem('sb_cfg');}}catch(x){}}
+try{ACT=localStorage.getItem('sb_active');}catch(x){}
+CONNS.forEach(function(c){if(c.id===ACT)CFG=c;});
+if(!CFG&&CONNS.length)CFG=CONNS[0];
+var SFX=CFG&&CFG.id!=='c1'?'_'+CFG.id:'';
+function saveConns(){try{localStorage.setItem('sb_conns',JSON.stringify(CONNS));}catch(x){}}
+function switchBudget(id){try{localStorage.setItem('sb_active',id);}catch(x){}location.reload();}
 var DEMO_OK=false;try{DEMO_OK=localStorage.getItem('sb_demo')==='1'||location.protocol==='file:';}catch(x){}
 var DEMO_MODE = HOSTED && !CFG;
 var NEEDS_SETUP = HOSTED && !CFG && !DEMO_OK;
 try{if(window.navigator.standalone||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)) document.documentElement.classList.add('standalone');}catch(x){}
-function remoteCall(name,args){
-  return fetch(CFG.u,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({t:CFG.t,fn:name,args:args}),redirect:'follow'})
+function remoteCall(name,args,cfg){
+  cfg=cfg||CFG;
+  return fetch(cfg.u,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({t:cfg.t,fn:name,args:args}),redirect:'follow'})
     .then(function(r){return r.text();})
     .then(function(t){
       var j;try{j=JSON.parse(t);}catch(x){throw new Error('Connexion impossible : vérifie que le déploiement Apps Script est ouvert à « Tout le monde ».');}
@@ -732,7 +745,7 @@ function call(name){
 
 /* ---------- Saisie instantanée : mises à jour locales + file d'attente ---------- */
 var T0=Date.now();
-var QK='budget_q_v1',SK='budget_snap_v1',queue=[],flushing=false;
+var QK='budget_q_v1'+SFX,SK='budget_snap_v1'+SFX,queue=[],flushing=false;
 try{queue=JSON.parse(localStorage.getItem(QK)||'[]')||[];}catch(x){queue=[];}
 function saveQ(){try{localStorage.setItem(QK,JSON.stringify(queue));}catch(x){}}
 function uid(){return 'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
@@ -1374,35 +1387,125 @@ function decodeCode(s){
   try{var o=JSON.parse(decodeURIComponent(escape(atob(s))));if(o&&/^https:\/\/script\.google\.com\/.+\/exec$/.test(o.u)&&o.t&&o.t.length>=24) return o;}catch(x){}
   return null;
 }
-function showSetup(){
+function showSetup(addMode){
   hideSplash();
   var ta=e('textarea',{rows:'4',placeholder:'Colle ici ton code de connexion',autocomplete:'off',autocapitalize:'off',spellcheck:'false','aria-label':'Code de connexion',style:'width:100%;font-size:14px'});
+  var nm=e('input',{type:'text',maxlength:'20',placeholder:'Nom du budget (ex. Commun)',autocomplete:'off','aria-label':'Nom du budget',style:'width:100%;font-size:16px;margin:0 0 8px;box-sizing:border-box'});
+  nm.value=CONNS.length?'':'Moi';
   var err=e('p',{class:'expense',role:'alert',style:'margin:8px 0 0;font-weight:700'});
+  var box;
   var go=e('button',{type:'button',class:'btn primary',style:'width:100%',text:'Connecter',onclick:function(){
     err.textContent='';
     var o=decodeCode(ta.value);
     if(!o){err.textContent='Ce code n’est pas valide. Copie-le en entier depuis SpitzBank › Réglages.';return;}
+    var dup=CONNS.some(function(c){return c.u===o.u&&c.t===o.t;});
+    if(dup){err.textContent='Ce budget est déjà dans ta liste.';return;}
+    var name=(nm.value||'').trim()||(CONNS.length?'Budget '+(CONNS.length+1):'Moi');
     go.disabled=true;go.textContent='Connexion…';
-    CFG=o;
-    remoteCall('api_aiStatus',[]).then(function(){
-      try{localStorage.setItem('sb_cfg',JSON.stringify(o));}catch(x){}
+    remoteCall('api_aiStatus',[],o).then(function(){
+      var id=CONNS.length?'c'+Date.now().toString(36):'c1';
+      CONNS.push({id:id,name:name,u:o.u,t:o.t});saveConns();
+      try{localStorage.setItem('sb_active',id);}catch(x){}
       location.reload();
-    }).catch(function(x){CFG=null;go.disabled=false;go.textContent='Connecter';err.textContent=errMsg(x);});
+    }).catch(function(x){go.disabled=false;go.textContent='Connecter';err.textContent=errMsg(x);});
   }});
-  var demo=e('button',{type:'button',class:'btn',style:'width:100%;margin-top:10px',text:'Essayer en démo',onclick:function(){try{localStorage.setItem('sb_demo','1');}catch(x){}location.reload();}});
-  var box=e('div',{class:'setup'},e('div',{class:'setup-card'},
+  var extra;
+  if(addMode) extra=e('button',{type:'button',class:'btn',style:'width:100%;margin-top:10px',text:'Annuler',onclick:function(){box.remove();}});
+  else extra=e('button',{type:'button',class:'btn',style:'width:100%;margin-top:10px',text:'Essayer en démo',onclick:function(){try{localStorage.setItem('sb_demo','1');}catch(x){}location.reload();}});
+  box=e('div',{class:'setup'},e('div',{class:'setup-card'},
     e('div',{class:'setup-dog'},spitz(84)),
-    e('h1',{text:'SpitzBank'}),
-    e('p',{class:'muted',text:'Ouvre SpitzBank (ancienne version) › Réglages › « Version plein écran », touche Copier le code, puis colle-le ici.'}),
-    ta,go,err,demo));
+    e('h1',{text:addMode?'Ajouter un budget':'SpitzBank'}),
+    e('p',{class:'muted',text:addMode?'Colle le code de connexion de l’autre budget (par exemple le budget commun) et donne-lui un nom.':'Ouvre SpitzBank (ancienne version) › Réglages › « Version plein écran », touche Copier le code, puis colle-le ici.'}),
+    nm,ta,go,err,extra));
   document.body.appendChild(box);
+}
+function budgetCard(){
+  var list=e('div',{style:'display:flex;flex-direction:column;gap:10px;margin:0 0 12px'});
+  CONNS.forEach(function(c){
+    var isAct=CFG&&c.id===CFG.id,armed=false;
+    var inp=e('input',{type:'text',maxlength:'20','aria-label':'Nom du budget',style:'flex:1;min-width:0;font-size:16px'});
+    inp.value=c.name;
+    inp.addEventListener('change',function(){var v=(inp.value||'').trim();if(!v){inp.value=c.name;return;}c.name=v;saveConns();render();});
+    var rm=e('button',{type:'button',class:'btn sm danger',text:'Retirer'});
+    rm.addEventListener('click',function(){
+      if(!armed){armed=true;rm.textContent='Confirmer';setTimeout(function(){armed=false;rm.textContent='Retirer';},3500);return;}
+      var sf=c.id==='c1'?'':'_'+c.id;
+      try{localStorage.removeItem('budget_snap_v1'+sf);localStorage.removeItem('budget_q_v1'+sf);}catch(x){}
+      CONNS=CONNS.filter(function(k){return k.id!==c.id;});saveConns();
+      var next=CONNS[0];try{if(isAct&&next)localStorage.setItem('sb_active',next.id);}catch(x){}
+      location.reload();
+    });
+    list.appendChild(e('div',{style:'display:flex;align-items:center;gap:8px'},inp,
+      isAct?e('span',{class:'badge',text:'Actif'}):e('button',{type:'button',class:'btn sm',text:'Ouvrir',onclick:function(){switchBudget(c.id);}}),rm));
+  });
+  return e('div',{class:'card'},e('h2',{text:'Mes budgets'}),
+    e('p',{class:'muted',style:'margin:0 0 10px',text:'Chaque budget a son propre Google Sheet. Touche un nom pour le modifier, « Ouvrir » pour basculer.'}),
+    list,
+    e('button',{type:'button',class:'btn primary',text:'Ajouter un budget',onclick:function(){showSetup(true);}}));
+}
+function budgetSwitch(){
+  var w=e('div',{class:'bsw',role:'group','aria-label':'Choisir le budget'});
+  CONNS.forEach(function(c){
+    var on=CFG&&c.id===CFG.id;
+    w.appendChild(e('button',{type:'button',class:'bsw-b'+(on?' on':''),'aria-pressed':on?'true':'false',text:c.name,onclick:function(){if(!on)switchBudget(c.id);}}));
+  });
+  return w;
+}
+
+/* ---------- Comptes (espaces) du Google Sheet : réservé au propriétaire ---------- */
+function copyTxt(str,msg){
+  function ok(){toast(msg||'Copié');}
+  try{navigator.clipboard.writeText(str).then(ok,function(){legacy();});}catch(x){legacy();}
+  function legacy(){var t=document.createElement('textarea');t.value=str;t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();try{document.execCommand('copy');ok();}catch(y){}t.remove();}
+}
+function spacesCard(){
+  if(DEMO_MODE) return null;
+  var card=e('div',{class:'card',style:'display:none'}),list=e('div',{style:'display:flex;flex-direction:column;gap:12px;margin:0 0 14px'});
+  var newName=e('input',{type:'text',maxlength:'20',placeholder:'Nom du compte (ex. Elle, Commun)','aria-label':'Nom du nouveau compte',style:'flex:1;min-width:0;font-size:16px'});
+  function arm(btn,label,action){
+    var armed=false;
+    btn.addEventListener('click',function(){
+      if(!armed){armed=true;btn.textContent='Confirmer';setTimeout(function(){armed=false;btn.textContent=label;},3500);return;}
+      armed=false;btn.textContent=label;action();
+    });
+  }
+  function draw(items){
+    list.replaceChildren();
+    items.forEach(function(sp){
+      var inp=e('input',{type:'text',maxlength:'20','aria-label':'Nom du compte',style:'flex:1;min-width:0;font-size:16px'});inp.value=sp.name;
+      inp.addEventListener('change',function(){var v=(inp.value||'').trim();if(!v){inp.value=sp.name;return;}call('api_renameSpace',sp.id,v).then(function(){sp.name=v;toast('Nom enregistré');}).catch(fail);});
+      var acts=e('div',{style:'display:flex;gap:8px;flex-wrap:wrap'});
+      if(sp.code) acts.appendChild(e('button',{type:'button',class:'btn sm primary',text:'Copier le code',onclick:function(){copyTxt(sp.code,'Code de « '+sp.name+' » copié');}}));
+      else acts.appendChild(e('span',{class:'muted',style:'font-size:13px',text:'Crée d’abord ton code de connexion (carte du dessus).'}));
+      var nw=e('button',{type:'button',class:'btn sm',text:'Nouveau code'});
+      arm(nw,'Nouveau code',function(){call('api_resetSpaceCode',sp.id).then(function(r){toast('Nouveau code créé : l’ancien ne marche plus');load();}).catch(fail);});
+      if(sp.owner) acts.appendChild(e('span',{class:'muted',style:'font-size:12px;align-self:center',text:'Ton compte · un nouveau code te déconnecte ici'}));
+      acts.appendChild(nw);
+      if(!sp.owner){var rm=e('button',{type:'button',class:'btn sm danger',text:'Retirer'});arm(rm,'Retirer',function(){call('api_removeSpace',sp.id).then(function(){toast('Accès retiré');load();}).catch(fail);});acts.appendChild(rm);}
+      list.appendChild(e('div',{style:'padding:10px 0;border-top:1px solid var(--line,rgba(120,100,200,.15))'},e('div',{style:'display:flex;gap:8px;align-items:center;margin:0 0 8px'},inp),acts));
+    });
+  }
+  function load(){
+    call('api_listSpaces').then(function(items){card.style.display='';draw(items);}).catch(function(){card.remove();});
+  }
+  var add=e('button',{type:'button',class:'btn primary',text:'Créer le compte',onclick:function(){
+    var v=(newName.value||'').trim();if(!v){toast('Donne un nom au compte',{error:true});return;}
+    add.disabled=true;
+    call('api_createSpace',v).then(function(r){newName.value='';add.disabled=false;copyTxt(r.code,'Compte « '+r.name+' » créé · code copié');load();}).catch(function(x){add.disabled=false;fail(x);});
+  }});
+  card.append(e('h2',{text:'Comptes de ce Google Sheet'}),
+    e('p',{class:'muted',style:'margin:0 0 10px',text:'Chaque compte a son propre budget et son propre code. Envoie son code à la personne concernée : elle le colle dans SpitzBank › Réglages › Ajouter un budget.'}),
+    list,
+    e('div',{style:'display:flex;gap:8px;align-items:center'},newName,add),
+    e('p',{class:'muted',style:'margin:12px 0 0;font-size:12px',text:'Les données de tous les comptes sont dans ton Google Sheet, dans des onglets masqués.'}));
+  load();
+  return card;
 }
 function connectCard(){
   if(HOSTED){
     if(!CFG) return e('div',{class:'card'},e('h2',{text:'Connexion'}),e('p',{class:'muted',style:'margin:0 0 10px',text:'Mode démo : les données restent dans ton navigateur.'}),
       e('button',{type:'button',class:'btn primary',text:'Connecter à mon Google Sheet',onclick:function(){try{localStorage.removeItem('sb_demo');}catch(x){}location.reload();}}));
-    return e('div',{class:'card'},e('h2',{text:'Connexion'}),e('p',{class:'muted',style:'margin:0 0 10px',text:'Connecté à ton Google Sheet.'}),
-      e('button',{type:'button',class:'btn sm danger',text:'Se déconnecter',onclick:function(){try{localStorage.removeItem('sb_cfg');}catch(x){}location.reload();}}));
+    return budgetCard();
   }
   var out=e('div'),st={};
   function draw(){
@@ -1515,6 +1618,7 @@ function render(){
   else top.appendChild(e('div',{class:'top-row'},
     e('h1',{class:'page-title',text:title}),
     e('div',{class:'top-actions'},themeBtn)));
+  if(HOSTED&&CFG&&CONNS.length>1) top.appendChild(budgetSwitch());
   if(!NO_MONTH[S.tab]&&S.ym){
     top.appendChild(e('div',{class:'month-nav',role:'group','aria-label':'Navigation de mois'},
       e('button',{type:'button',class:'icon-btn','aria-label':'Mois précédent',onclick:function(){shiftMonth(-1);}},icon('chev-l',22)),
@@ -2527,7 +2631,7 @@ function viewSettings(){
   var dogCard=e('div',{class:'card dogcard',role:'button',tabindex:'0',onclick:function(){dogBurst();toast('Wouaf ! 🐶');},onkeydown:function(ev){if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();dogBurst();}}},
     e('div',{class:'dimg'},spitz()),
     e('div',{},e('h2',{style:'margin:0 0 2px',text:'Ragnar veille sur vos sous'}),e('p',{class:'muted',style:'font-size:14px',text:'Touchez-le, il est content.'})));
-  return e('div',{class:'grid'},prefs,ragnarCard(),recCard,theme,cats,connectCard(),data,dogCard);
+  return e('div',{class:'grid'},prefs,ragnarCard(),recCard,theme,cats,connectCard(),spacesCard(),data,dogCard);
 }
 function imgToIcon(file){
   return new Promise(function(resolve,reject){
