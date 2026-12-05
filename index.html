@@ -765,7 +765,7 @@ function recSave(p){
   if(!p.id) p.id=uid();
   var L=S.recurring||(S.recurring=[]),i=-1;L.forEach(function(x,k){if(x.id===p.id)i=k;});
   if(i>=0) L[i]=Object.assign({},L[i],p); else L.push(Object.assign({},p));
-  dirtyRec=true;enqueue('api_saveRecurring',Object.assign({},p));saveSnap();
+  dirtyAll=true;enqueue('api_saveRecurring',Object.assign({},p));saveSnap();
 }
 function recDel(id){
   S.recurring=(S.recurring||[]).filter(function(x){return x.id!==id;});
@@ -992,7 +992,7 @@ var DEMO=(function(){
         if(r.active && r.lastApplied!==cur){
           var day=Math.min(r.dayOfMonth,dim(cur));
           var date=cur+'-'+pad(day);
-          if(date<=t){
+          {
             d.transactions.push({id:uid(),date:date,label:r.label,amount:r.amount,type:r.type,categoryId:r.categoryId,note:'Récurrent',createdAt:new Date().toISOString()});
             r.lastApplied=cur;
           }
@@ -1150,13 +1150,13 @@ var DEMO=(function(){
     },
     api_listRecurring:function(){return load().recurring.map(function(r){return {id:r.id,label:r.label,amount:r.amount,type:r.type,categoryId:r.categoryId,dayOfMonth:r.dayOfMonth,active:!!r.active};});},
     api_saveRecurring:function(r){
-      var d=load(),a=parseFloat(r.amount);
+      var d=load(),a=parseFloat(r.amount),t=todayISO();
       if(!(a>0)) throw new Error('Le montant doit être supérieur à 0.');
       var day=parseInt(r.dayOfMonth,10);if(!(day>=1&&day<=31)) throw new Error('Jour du mois invalide.');
       var o=r.id?d.recurring.find(function(x){return x.id===r.id;}):null;
-      if(r.id&&!o) throw new Error('Récurrent introuvable.');
-      if(!o){o={id:uid(),lastApplied:''};d.recurring.push(o);}
+      if(!o){o={id:r.id||uid(),lastApplied:''};d.recurring.push(o);}
       Object.assign(o,{label:String(r.label||'').trim()||'Sans titre',amount:a,type:r.type,categoryId:r.categoryId,dayOfMonth:day,active:r.active!==false});
+      if(o.active&&o.lastApplied!==t.slice(0,7)){var cur=todayISO().slice(0,7),dd=cur+'-'+pad(Math.min(o.dayOfMonth,dim(cur)));d.transactions.push({id:uid(),date:dd,label:o.label,amount:o.amount,type:o.type,categoryId:o.categoryId,note:'Récurrent',createdAt:new Date().toISOString()});o.lastApplied=cur;}
       save();return {id:o.id,label:o.label,amount:o.amount,type:o.type,categoryId:o.categoryId,dayOfMonth:o.dayOfMonth,active:o.active};
     },
     api_deleteRecurring:function(id){var d=load();d.recurring=d.recurring.filter(function(x){return x.id!==id;});save();return {ok:true};},
@@ -1754,8 +1754,7 @@ function resteMois(){
   var sm=S.month.summary||{},inc=sm.income||0,exp=sm.expense||0;
   if(inc<=0&&exp<=0) return null;
   var D=dim(S.ym),dayN=parseInt(S.today.slice(8,10),10),pend=instDueIn(S.ym);
-  (S.recurring||[]).forEach(function(x){if(x.active&&x.type==='expense'&&Math.min(x.dayOfMonth||1,D)>dayN) pend+=x.amount;});
-  return Math.round((inc-exp-pend)*100)/100;
+    return Math.round((inc-exp-pend)*100)/100;
 }
 function openQuickAdd(){
   var A=S.add;if(!A.date) A.date=S.today;
@@ -1886,7 +1885,6 @@ function viewHome(){
   var prev=null;(S.trend||[]).forEach(function(o){if(o.ym===ymAdd(S.ym,-1)) prev=o;});
   /* A venir ce mois-ci : 4x non encore débités + prélèvements récurrents pas encore passés */
   var pend4=st.isCur?instDueIn(S.ym):0,pendR=0;
-  if(st.isCur) (S.recurring||[]).forEach(function(x){if(x.active&&x.type==='expense'&&Math.min(x.dayOfMonth||1,st.D)>st.dayN) pendR+=x.amount;});
   var pend=Math.round((pend4+pendR)*100)/100,tot=exp+pend;
   var left=inc-tot,r=inc>0?tot/inc:(tot>0?1:0);
   var lvl=(inc<=0&&exp<=0)?'none':r>=1?'over':r>=.8?'warn':(st.isCur&&r>st.frac+.15&&r>.3)?'pace':'ok';
@@ -2582,7 +2580,7 @@ function viewRec(){
         }}))));
   });
   wrap.appendChild(list);
-  wrap.appendChild(e('p',{class:'muted',style:'margin:14px 4px',text:'Les récurrents actifs sont appliqués automatiquement une fois par mois, à l’ouverture de l’application.'}));
+  wrap.appendChild(e('p',{class:'muted',style:'margin:14px 4px',text:'Chaque récurrent actif est compté dans le mois dès son ajout, quelle que soit sa date : le jour du mois n’est qu’une information.'}));
   return wrap;
 }
 function openRecSheet(r){
