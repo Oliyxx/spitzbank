@@ -488,14 +488,11 @@ button:active:not(:disabled),.key:active,.cat-btn:active,.tx:active{transform:sc
 .hr-bot{display:flex;justify-content:space-between;gap:8px;margin-top:8px;font-size:12px;color:var(--muted)}
 .pos{color:#1e9e6a}.neg{color:#e0455f}
 
-.m-pend{position:absolute;top:0;bottom:0;border-radius:0 99px 99px 0;background:repeating-linear-gradient(135deg,rgba(255,255,255,.55) 0 4px,rgba(255,255,255,.18) 4px 8px);opacity:.9}
-.pendline{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px;font-weight:600;opacity:.9}
 .pdot{width:10px;height:10px;border-radius:3px;flex:none;background:repeating-linear-gradient(135deg,#fff 0 3px,rgba(255,255,255,.3) 3px 6px);outline:1px solid rgba(124,92,240,.5)}
 html,body{overflow-x:hidden;max-width:100%}
 @media (max-width:699px){.grid{grid-template-columns:minmax(0,1fr)!important}.plan,.plan *{min-width:0}.plan .top .mid{overflow:hidden}}
 .main,.app,.home,.grid,.card,.sheet{min-width:0;max-width:100%}
-.hero2 .alert,.hero2 .vs,.pendline{overflow-wrap:anywhere}
-
+.hero2 .alert,.hero2 .vs,
 .ragnar{display:flex;align-items:flex-end;gap:8px;min-width:0;flex:1}
 .ragnar .r-av{width:48px;height:48px;flex:none}
 .r-bubble{position:relative;background:var(--card);border-radius:20px 20px 20px 6px;padding:6px 14px 8px;box-shadow:var(--shadow);min-width:0}
@@ -1751,10 +1748,9 @@ function sortedCats(type){
 }
 function resteMois(){
   if(!S.month||S.ym!==S.today.slice(0,7)) return null;
-  var sm=S.month.summary||{},inc=sm.income||0,exp=sm.expense||0;
+  var sm=S.month.summary||{},inc=sm.income||0,exp=(sm.expense||0)+instDueIn(S.ym);
   if(inc<=0&&exp<=0) return null;
-  var D=dim(S.ym),dayN=parseInt(S.today.slice(8,10),10),pend=instDueIn(S.ym);
-    return Math.round((inc-exp-pend)*100)/100;
+  return Math.round((inc-exp)*100)/100;
 }
 function openQuickAdd(){
   var A=S.add;if(!A.date) A.date=S.today;
@@ -1883,25 +1879,26 @@ function viewHome(){
 
   /* --- Reste ce mois = revenus - dépenses ; curseur sur l'échelle des revenus --- */
   var prev=null;(S.trend||[]).forEach(function(o){if(o.ym===ymAdd(S.ym,-1)) prev=o;});
-  /* A venir ce mois-ci : 4x non encore débités + prélèvements récurrents pas encore passés */
-  var pend4=st.isCur?instDueIn(S.ym):0,pendR=0;
-  var pend=Math.round((pend4+pendR)*100)/100,tot=exp+pend;
-  var left=inc-tot,r=inc>0?tot/inc:(tot>0?1:0);
-  var lvl=(inc<=0&&exp<=0)?'none':r>=1?'over':r>=.8?'warn':(st.isCur&&r>st.frac+.15&&r>.3)?'pace':'ok';
+  /* Reste = revenus reçus − dépenses réellement faites (rien d'estimé, rien de « réservé ») */
+  /* Les achats datés plus tard dans le mois sont déjà comptés (la date est indicative) ; les échéances 4x du mois aussi, même pas encore prélevées */
+  var p4=st.isCur?instDueIn(S.ym):0;
+  var expT=Math.round((exp+p4)*100)/100,tot=expT;
+  var left=Math.round((inc-tot)*100)/100,r=inc>0?tot/inc:(tot>0?1:0);
+  var lvl=(inc<=0&&expT<=0)?'none':left<0?'over':r>=1?'warn':r>=.8?'warn':(st.isCur&&r>st.frac+.15&&r>.3)?'pace':'ok';
   var perDay=st.isCur&&left>0?left/st.daysLeft:0;
   var hero=e('section',{class:'hero2 lvl-'+lvl+(C?' compact':''),'aria-label':'Reste ce mois'},C?null:heroArt());
   var pos=Math.min(r,1)*100;
   hero.appendChild(e('div',{class:'lbl',text:left<0?'Dépassement ce mois':'Reste ce mois'}));
   hero.appendChild(e('div',{class:'big num',text:money(Math.abs(left))}));
-  if(!C) hero.appendChild(e('div',{class:'sub',text:money(inc)+' de revenus − '+money(exp)+' dépensés'+(pend>0?' − '+money(pend)+' à venir':'')}));
+  if(!C) hero.appendChild(e('div',{class:'sub',text:money(inc)+' de revenus − '+money(expT)+' dépensés'}));
   var ptick=(prev&&inc>0&&prev.expense>0)?Math.min(prev.expense/inc,1)*100:null;
   hero.appendChild(e('div',{class:'meter',role:'progressbar','aria-valuemin':'0','aria-valuemax':'100','aria-valuenow':String(Math.round(r*100)),'aria-label':'Part des revenus dépensée'},
-    e('div',{class:'m-track'},e('i',{class:'m-fill',style:'width:'+pos+'%'}),pend>0&&inc>0?e('i',{class:'m-pend',style:'left:'+Math.min(exp/inc,1)*100+'%;width:'+(Math.min(r,1)-Math.min(exp/inc,1))*100+'%'}):null,ptick!=null?e('span',{class:'m-tick',style:'left:'+ptick+'%',title:'Dépensé le mois dernier'}):null),
+    e('div',{class:'m-track'},e('i',{class:'m-fill',style:'width:'+pos+'%'}),ptick!=null?e('span',{class:'m-tick',style:'left:'+ptick+'%',title:'Dépensé le mois dernier'}):null),
     e('div',{class:'m-knob',style:'left:'+pos+'%'},e('span',{class:'m-bubble',text:Math.round(r*100)+' %'}))));
-  hero.appendChild(e('div',{class:'m-row num'},e('span',{text:'Dépensé '+money(exp)}),e('span',{text:'Revenus '+money(inc)})));
-  if(pend>0) hero.appendChild(e('div',{class:'pendline'},e('span',{class:'pdot','aria-hidden':'true'}),e('span',{text:'Déjà réservé : '+money(pend)+' à venir'+(pend4>0&&pendR>0?' (4x '+money(pend4)+' · fixes '+money(pendR)+')':pend4>0?' (4x)':' (prélèvements fixes)')})));
+  hero.appendChild(e('div',{class:'m-row num'},e('span',{text:'Dépensé '+money(expT)}),e('span',{text:'Revenus '+money(inc)})));
+  if(p4>0) hero.appendChild(e('div',{class:'vs',text:'dont '+money(p4)+' en plusieurs fois ce mois-ci'}));
   var atxt=lvl==='none'?'Ajoute tes revenus pour voir ce qu’il te reste':
-    lvl==='over'?'🚨 Tu dépasses tes revenus de '+money(-left)+(pend>0?' (avec les paiements à venir)':''):
+    lvl==='over'?'🚨 Tu dépasses tes revenus de '+money(-left):
     lvl==='warn'?'⚠️ '+Math.round(r*100)+' % des revenus dépensés'+(st.isCur?' · '+money(perDay)+'/jour max':''):
     lvl==='pace'?'📈 Tu vas plus vite que le mois · '+money(perDay)+'/jour pour tenir':
     '✅ Tout va bien'+(st.isCur?' · '+money(perDay)+'/jour possibles':'');
