@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-title" content="SpitzBank">
 <meta name="format-detection" content="telephone=no">
 <meta name="color-scheme" content="light dark">
+<meta name="app-version" content="2026-12-13-1">
 <title>SpitzBank</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -587,6 +588,11 @@ html.standalone{--strip:#2d2270}
 html.standalone[data-theme="dark"]{--strip:transparent}
 html.standalone body::before{content:"";position:fixed;left:0;right:0;top:0;height:calc(env(safe-area-inset-top) + 10px);background:var(--strip);border-radius:0 0 22px 22px;pointer-events:none;z-index:60}
 html.standalone body[data-tab] .main{padding-top:calc(env(safe-area-inset-top) + 22px)}
+
+.upd-bar{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 10px);z-index:200;display:flex;align-items:center;gap:10px;padding:10px 12px 10px 16px;border-radius:18px;background:#4f3fd1;color:#fff;box-shadow:0 10px 30px rgba(60,40,140,.35);font-weight:700;font-size:14px}
+.upd-bar span{flex:1;min-width:0}
+.upd-bar button{border:0;border-radius:12px;padding:9px 14px;font:inherit;font-weight:800;background:#fff;color:#4f3fd1;cursor:pointer;white-space:nowrap}
+.upd-bar .x{background:transparent;color:#fff;padding:6px 8px;opacity:.8}
 </style>
 </head>
 <body class="intro">
@@ -2651,10 +2657,12 @@ function viewSettings(){
   var data=e('div',{class:'card'},e('h2',{text:'Données'}),
     e('div',{style:'display:flex;gap:10px;flex-wrap:wrap'},
       e('button',{type:'button',class:'btn',text:'Exporter en CSV',onclick:exportCsv}),
+      e('button',{type:'button',class:'btn',text:'Vérifier les mises à jour',onclick:function(){checkUpdate(true);}}),
       DEMO_MODE?e('button',{type:'button',class:'btn danger',text:'Réinitialiser la démo',onclick:function(){
         if(!window.confirm('Réinitialiser les données de démonstration ?')) return;
         DEMO.reset();S.month=null;S.recurring=null;boot();toast('Démo réinitialisée');}}):null),
-    DEMO_MODE?e('p',{class:'muted',style:'margin:12px 0 0;font-size:13px',text:'Mode démo : les données sont stockées localement dans votre navigateur.'}):null);
+    DEMO_MODE?e('p',{class:'muted',style:'margin:12px 0 0;font-size:13px',text:'Mode démo : les données sont stockées localement dans votre navigateur.'}):null,
+    e('p',{class:'muted',style:'margin:12px 0 0;font-size:12.5px',text:'Version '+APP_VERSION}));
   var recCard=e('div',{class:'card'},e('h2',{text:'Opérations récurrentes'}),
     e('p',{class:'muted',style:'margin:0 0 12px',text:'Loyer, abonnements, salaire… ajoutés automatiquement chaque mois.'}),
     e('button',{type:'button',class:'btn',text:'Gérer les récurrents',onclick:function(){go('rec');}}));
@@ -2733,6 +2741,41 @@ function exportCsv(){
     toast('Export CSV généré');
   }).catch(fail);
 }
+
+/* ---------- Mises à jour de l'appli (un bouton, tes codes restent) ---------- */
+var APP_VERSION='2026-12-13-1';
+function appUrl(){return location.origin+location.pathname;}
+function fetchRemoteVersion(){
+  return fetch(appUrl()+'?cb='+Date.now(),{cache:'no-store'}).then(function(r){
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    return r.text();
+  }).then(function(t){
+    var m=t.match(/<meta name="app-version" content="([^"]+)"/);
+    return m?m[1]:null;
+  });
+}
+function applyUpdate(){
+  /* Les codes de connexion et les données sont dans le navigateur (même adresse) : rien n'est perdu. */
+  try{flush();}catch(x){}
+  location.replace(appUrl()+'?u='+Date.now()+(location.hash||''));
+}
+function showUpdateBar(v){
+  if(document.getElementById('upd-bar')) return;
+  var bar=e('div',{id:'upd-bar',class:'upd-bar',role:'alert'},
+    e('span',{text:'Nouvelle mise à jour disponible'}),
+    e('button',{type:'button',text:'Mettre à jour',onclick:applyUpdate}),
+    e('button',{type:'button',class:'x','aria-label':'Plus tard',text:'✕',onclick:function(){bar.remove();}}));
+  document.body.appendChild(bar);
+}
+function checkUpdate(manual){
+  if(!/^https?:$/.test(location.protocol)) {if(manual) toast('Mise à jour indisponible ici',{error:true});return Promise.resolve();}
+  return fetchRemoteVersion().then(function(v){
+    if(v&&v!==APP_VERSION){showUpdateBar(v);}
+    else if(manual) toast('Tu as déjà la dernière version ✅');
+  }).catch(function(){if(manual) toast('Impossible de vérifier (pas de connexion ?)',{error:true});});
+}
+document.addEventListener('visibilitychange',function(){if(!document.hidden) checkUpdate(false);});
+setTimeout(function(){checkUpdate(false);},2500);
 
 /* ---------- Démarrage ---------- */
 $('fab').textContent='';$('fab').appendChild(icon('plus',30));
